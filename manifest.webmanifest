@@ -1,0 +1,17 @@
+{
+  "name": "AR-Zoll-Lineal",
+  "short_name": "Zoll-Lineal",
+  "description": "AR-Lineal in Zoll fuer Tabletop-Messungen",
+  "lang": "de",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#141614",
+  "theme_color": "#141614",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>AR-Zoll-Lineal</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#141614">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+body{margin:0;font:16px/1.4 system-ui,sans-serif;background:#141614;color:#eceee9}
+#start{padding:20px}
+button,select{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #555;background:#1f2320;color:#eee}
+button[aria-pressed=true]{background:#1f6f4a}
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:12px;pointer-events:none}
+#ui>div{pointer-events:auto}
+#info{background:#000a;padding:8px;border-radius:10px;text-align:center}
+.row{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:6px}
+[hidden]{display:none!important}
+</style></head><body>
+<div id="start"><h1>AR-Zoll-Lineal</h1><p id="status">Prüfe AR-Unterstützung …</p><button id="go" hidden>AR starten</button></div>
+<div id="ui" hidden>
+<div id="info">Handy langsam über den Tisch bewegen …</div>
+<div>
+<div class="row" id="ranges"></div>
+<div class="row"><select id="base"><option value="0">ab Mitte</option><option value="25">25 mm Base</option><option value="28.5">28,5 mm Base</option><option value="32" selected>32 mm Base</option><option value="40">40 mm Base</option><option value="50">50 mm Base</option><option value="60">60 mm Base</option><option value="80">80 mm Base</option><option value="100">100 mm Base</option></select>
+<button id="fig">Figur setzen</button><button id="meas">Messpunkt</button></div>
+<div class="row"><button id="undo">Zurück</button><button id="clear">Alles löschen</button><button id="end">Beenden</button></div>
+</div></div>
+<script type="module">
+import * as THREE from './three.module.min.js';
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+const $=i=>document.getElementById(i),IN=0.0254;
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(devicePixelRatio);renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();
+const mat=c=>new THREE.MeshBasicMaterial({color:c,side:THREE.DoubleSide,depthTest:false,transparent:true});
+const flat=(g,c)=>{const m=new THREE.Mesh(g.rotateX(-Math.PI/2),mat(c));return m};
+const reticle=flat(new THREE.RingGeometry(.010,.014,32),0xffffff);reticle.visible=false;scene.add(reticle);
+const colors={1:0xff3b30,3:0xff9f0a,6:0x32d7ff,9:0xff6bf0,12:0xffd60a,18:0x7dff5a,24:0xffffff},sel=new Set([6]);
+for(const r of Object.keys(colors).map(Number)){const b=document.createElement('button');b.textContent=r+'″';b.setAttribute('aria-pressed',sel.has(r));
+b.onclick=()=>{sel.has(r)?sel.delete(r):sel.add(r);b.setAttribute('aria-pressed',sel.has(r));items.forEach(build)};$('ranges').append(b)}
+function sprite(){const c=document.createElement('canvas');c.width=256;c.height=96;const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));
+s.scale.set(.08,.03,1);s.userData.set=(t)=>{if(s.userData.t===t)return;s.userData.t=t;const x=c.getContext('2d');x.clearRect(0,0,256,96);x.font='bold 64px system-ui';x.textAlign='center';x.textBaseline='middle';x.lineWidth=10;x.strokeStyle='#000';x.strokeText(t,128,48);x.fillStyle='#fff';x.fillText(t,128,48);s.material.map.needsUpdate=true};return s}
+function dispose(o){o.traverse(n=>{n.geometry&&!n.isSprite&&n.geometry.dispose();n.material?.map?.dispose();n.material?.dispose()});o.removeFromParent()}
+const items=[];let hit=null,hitSource=null,pending=null;
+const line=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffd60a,depthTest:false}));
+function build(it){if(it.type!=='fig')return;[...it.group.children].forEach(dispose);it.group.add(flat(new THREE.CircleGeometry(.006,20),0xffffff));
+for(const r of sel){const R=r*IN+it.base/2000;it.group.add(flat(new THREE.RingGeometry(R-.0015,R+.0015,160),colors[r]));const s=sprite();s.userData.set(r+'″');s.position.set(0,.015,R);it.group.add(s)}}
+async function place(type){if(!hit)return;const group=new THREE.Group();group.position.copy(reticle.position);scene.add(group);
+const it={type,group,base:+$('base').value,anchor:null};const h=hit;
+if(type==='fig'){build(it)}else{group.add(flat(new THREE.CircleGeometry(.006,20),0xffd60a));
+ if(pending){it.from=pending;it.line=line.clone();it.line.geometry=new THREE.BufferGeometry();it.label=sprite();scene.add(it.line,it.label);pending=null}else pending=it}
+items.push(it);
+try{const a=await h.createAnchor?.();if(a){items.includes(it)?it.anchor=a:a.delete()}}catch{}}
+function remove(it){it.anchor?.delete();dispose(it.group);if(it.line){dispose(it.line);dispose(it.label)}if(pending===it)pending=null}
+$('fig').onclick=()=>place('fig');$('meas').onclick=()=>place('meas');
+$('undo').onclick=()=>{const it=items.pop();if(!it)return;remove(it);if(it.from)pending=it.from};
+$('clear').onclick=()=>{items.splice(0).forEach(remove)};
+const live=sprite();scene.add(line,live);line.frustumCulled=false;
+const inches=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)/IN;
+const fmt=v=>v.toFixed(1).replace('.',',')+'″';
+function seg(l,s,a,b){l.geometry.setFromPoints([a,b]);l.geometry.computeBoundingSphere();s.position.addVectors(a,b).multiplyScalar(.5).y+=.025;s.userData.set(fmt(inches(a,b)))}
+function frame(t,f){if(!f)return;const ref=renderer.xr.getReferenceSpace(),res=hitSource?f.getHitTestResults(hitSource):[];
+const pose=res[0]?.getPose(ref);hit=pose?res[0]:null;reticle.visible=!!pose;
+if(pose){reticle.position.copy(pose.transform.position);$('info').textContent='Kreis auf die Base richten, dann setzen.'}else $('info').textContent='Handy langsam über den Tisch bewegen …';
+for(const it of items){if(it.anchor&&f.trackedAnchors?.has(it.anchor)){const p=f.getPose(it.anchor.anchorSpace,ref);if(p)it.group.position.copy(p.transform.position)}}
+for(const it of items)if(it.from){it.line.frustumCulled=false;seg(it.line,it.label,it.from.group.position,it.group.position)}
+line.visible=live.visible=!!(pending&&pose);if(line.visible)seg(line,live,pending.group.position,reticle.position);
+renderer.render(scene,camera)}
+$('go').onclick=async()=>{try{
+const session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test','dom-overlay'],optionalFeatures:['anchors'],domOverlay:{root:$('ui')}});
+renderer.xr.setReferenceSpaceType('local');await renderer.xr.setSession(session);$('ui').hidden=false;$('start').hidden=true;
+const viewer=await session.requestReferenceSpace('viewer');hitSource=await session.requestHitTestSource({space:viewer});
+session.addEventListener('end',()=>{items.splice(0).forEach(remove);hitSource=null;$('ui').hidden=true;$('start').hidden=false});
+renderer.setAnimationLoop(frame)}catch(e){$('status').textContent='AR konnte nicht starten: '+e.message}};
+$('end').onclick=()=>renderer.xr.getSession()?.end();
+const ok=await navigator.xr?.isSessionSupported('immersive-ar').catch(()=>false);
+$('status').textContent=ok?'Bereit. Tisch gut beleuchten.':'Dieser Browser kann kein WebXR-AR. Bitte Chrome auf einem ARCore-fähigen Android-Handy verwenden und die Seite über HTTPS öffnen.';
+$('go').hidden=!ok;
+</script></body></html>
